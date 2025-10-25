@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3 กราฟแสดงข้อมูล (D3.js)</title>
+    <!-- โหลด Tailwind CSS สำหรับการจัดสไตล์และความ Responsive -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลด D3.js สำหรับการสร้างกราฟ -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        /* กำหนดรูปแบบหลัก */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        .chart-container {
+            /* เพิ่มความสวยงามให้กับกล่องกราฟ */
+            transition: transform 0.3s ease-in-out, box-shadow 0.3s ease-in-out;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+        .chart-container:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+        }
+        /* รูปแบบสำหรับแกน D3 */
+        .axis path,
+        .axis line {
+            fill: none;
+            stroke: #9ca3af; /* สีเทาอ่อน */
+            shape-rendering: crispEdges;
+        }
+        .axis text {
+            font-size: 10px;
+            fill: #4b5563; /* สีเทาเข้ม */
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <header class="text-center mb-10">
+        <h1 class="text-3xl md:text-4xl font-extrabold text-gray-800">แอปพลิเคชันแสดงกราฟ 3 ประเภท</h1>
+        <p class="text-lg text-gray-500 mt-2">ข้อมูลลูกค้า: จำนวนลูกค้าตามช่วงยอดใช้จ่าย (บาท)</p>
+    </header>
+
+    <!-- ภาชนะหลักสำหรับกราฟทั้งสาม -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+        <!-- 1. แผนภูมิแท่ง (จำนวนลูกค้าต่อช่วง) -->
+        <div id="bar-chart-container" class="chart-container bg-white rounded-xl p-4 md:p-6">
+            <h2 class="text-xl font-semibold mb-4 text-gray-700">1. แผนภูมิแท่ง: จำนวนลูกค้าต่อช่วงยอดใช้จ่าย</h2>
+            <div id="bar-chart"></div>
+        </div>
+
+        <!-- 2. แผนภูมิเส้น (จำนวนลูกค้าสะสม) -->
+        <div id="line-chart-container" class="chart-container bg-white rounded-xl p-4 md:p-6">
+            <h2 class="text-xl font-semibold mb-4 text-gray-700">2. แผนภูมิเส้น: จำนวนลูกค้าสะสม (Cumulative)</h2>
+            <div id="line-chart"></div>
+        </div>
+
+        <!-- 3. แผนภูมิวงกลม (สัดส่วน) -->
+        <div id="pie-chart-container" class="chart-container bg-white rounded-xl p-4 md:p-6">
+            <h2 class="text-xl font-semibold mb-4 text-gray-700">3. แผนภูมิวงกลม: สัดส่วนลูกค้าตามช่วงใช้จ่าย (%)</h2>
+            <div id="pie-chart" class="flex justify-center"></div>
+        </div>
+
+    </div>
+
+    <script>
+        // กำหนดขนาดมาตรฐานสำหรับกราฟ
+        const width = 360; // ขนาดเริ่มต้นสำหรับหน้าจอเล็ก
+        const height = 300;
+        const margin = { top: 20, right: 30, bottom: 40, left: 50 };
+        const innerWidth = width - margin.left - margin.right;
+        const innerHeight = height - margin.top - margin.bottom;
+
+        // ข้อมูลหลัก: จำนวนลูกค้าในแต่ละช่วงยอดใช้จ่าย
+        const customerData = [
+            { tier: "793.6 - 2,080", customers: 6 },
+            { tier: "2,080.1 - 3,360", customers: 7 },
+            { tier: "3,360.1 - 4,640", customers: 2 },
+            { tier: "4,640.1 - 5,920", customers: 3 },
+            { tier: "5,920.1 - 7,200", customers: 2 }
+        ];
+
+        const totalCustomers = d3.sum(customerData, d => d.customers);
+        
+        // --------------------------------------------------------------------------------
+        // 1. แผนภูมิแท่ง (Bar Chart) - Count per Tier (Infographic Style)
+        // --------------------------------------------------------------------------------
+        function drawBarChart() {
+            const data = customerData;
+
+            const svg = d3.select("#bar-chart")
+                .append("svg")
+                .attr("viewBox", `0 0 ${width} ${height}`)
+                .attr("preserveAspectRatio", "xMinYMin meet")
+                .append("g")
+                .attr("transform", `translate(${margin.left},${margin.top})`);
+
+            // กำหนด Scale สำหรับแกน X (Band Scale สำหรับช่วงยอดใช้จ่าย)
+            const x = d3.scaleBand()
+                .domain(data.map(d => d.tier))
+                .range([0, innerWidth])
+                .padding(0.3);
+
+            // กำหนด Scale สำหรับแกน Y (Linear Scale สำหรับจำนวนลูกค้า)
+            const y = d3.scaleLinear()
+                .domain([0, d3.max(data, d => d.customers) + 1]) 
+                .range([innerHeight, 0]);
+
+            // วาดแท่งกราฟ
+            svg.selectAll("rect")
+                .data(data)
+                .enter()
+                .append("rect")
+                .attr("x", d => x(d.tier))
+                .attr("y", innerHeight) 
+                .attr("width", x.bandwidth())
+                .attr("height", 0) 
+                .attr("fill", "#059669") // สีเขียว
+                .attr("rx", 4) 
+                .transition() 
+                .duration(800)
+                .delay((d, i) => i * 100)
+                .attr("y", d => y(d.customers)) 
+                .attr("height", d => innerHeight - y(d.customers)); 
+
+            // วาดแกน X
+            svg.append("g")
+                .attr("class", "axis")
+                .attr("transform", `translate(0,${innerHeight})`)
+                .call(d3.axisBottom(x));
+
+            // วาดแกน Y
+            svg.append("g")
+                .attr("class", "axis")
+                .call(d3.axisLeft(y).ticks(d3.max(data, d => d.customers)).tickFormat(d3.format("d"))); 
+
+            // เพิ่ม Label แกน Y
+            svg.append("text")
+                .attr("transform", "rotate(-90)")
+                .attr("y", 0 - margin.left)
+                .attr("x", 0 - (innerHeight / 2))
+                .attr("dy", "1em")
+                .style("text-anchor", "middle")
+                .style("font-size", "11px")
+                .text("จำนวนลูกค้า (คน)"); 
+            
+            // เพิ่ม Label บนแท่ง
+            svg.selectAll(".bar-label")
+                .data(data)
+                .enter()
+                .append("text")
+                .attr("class", "bar-label")
+                .attr("x", d => x(d.tier) + x.bandwidth() / 2)
+                .attr("y", d => y(d.customers) - 5)
+                .attr("text-anchor", "middle")
+                .style("font-size", "12px")
+                .style("font-weight", "bold")
+                .style("fill", "#1f2937")
+                .text(d => d.customers)
+                .style("opacity", 0)
+                .transition()
+                .duration(500)
+                .delay(800)
+                .style("opacity", 1);
+        }
+
+        // --------------------------------------------------------------------------------
+        // 2. แผนภูมิเส้น (Line Chart) - Cumulative Customers
+        // --------------------------------------------------------------------------------
+        function drawLineChart() {
+            // คำนวณลูกค้าสะสม
+            let cumulative = 0;
+            const data = customerData.map(d => {
+                cumulative += d.customers;
+                return { tier: d.tier, cumulativeCustomers: cumulative };
+            });
+
+            const svg = d3.select("#line-chart")
+                .append("svg")
+                .attr("viewBox", `0 0 ${width} ${height}`)
+                .attr("preserveAspectRatio", "xMinYMin meet")
+                .append("g")
+                .attr("transform", `translate(${margin.left},${margin.top})`);
+
+            // กำหนด Scale สำหรับแกน X (Band Scale สำหรับช่วงยอดใช้จ่าย)
+            const x = d3.scalePoint()
+                .domain(data.map(d => d.tier))
+                .range([0, innerWidth]);
+
+            // กำหนด Scale สำหรับแกน Y (Linear Scale สำหรับลูกค้าสะสม)
+            const y = d3.scaleLinear()
+                .domain([0, totalCustomers]) // 0 ถึงลูกค้าทั้งหมด (20 คน)
+                .range([innerHeight, 0]);
+
+            // สร้าง Line Generator
+            const line = d3.line()
+                .x(d => x(d.tier))
+                .y(d => y(d.cumulativeCustomers));
+
+            // วาดเส้นกราฟ (Path)
+            svg.append("path")
+                .datum(data)
+                .attr("fill", "none")
+                .attr("stroke", "#3b82f6") // สีน้ำเงิน
+                .attr("stroke-width", 3)
+                .attr("d", line)
+                .call(path => path.transition().duration(1500).ease(d3.easeLinear)
+                    .attrTween("stroke-dasharray", function() {
+                        const length = this.getTotalLength();
+                        return d3.interpolate(`0,${length}`, `${length},${length}`);
+                    }));
+
+            // วาดจุดข้อมูล (Circles)
+            svg.selectAll("circle")
+                .data(data)
+                .enter()
+                .append("circle")
+                .attr("cx", d => x(d.tier))
+                .attr("cy", d => y(d.cumulativeCustomers))
+                .attr("r", 5)
+                .attr("fill", "#3b82f6")
+                .attr("stroke", "#fff")
+                .attr("stroke-width", 1.5)
+                .style("opacity", 0) 
+                .transition() 
+                .delay((d, i) => 1500 + i * 150)
+                .duration(500)
+                .style("opacity", 1);
+
+            // วาดแกน X
+            svg.append("g")
+                .attr("class", "axis")
+                .attr("transform", `translate(0,${innerHeight})`)
+                .call(d3.axisBottom(x));
+
+            // วาดแกน Y
+            svg.append("g")
+                .attr("class", "axis")
+                .call(d3.axisLeft(y).ticks(5).tickFormat(d3.format("d")));
+
+            // เพิ่ม Label แกน Y
+            svg.append("text")
+                .attr("transform", "rotate(-90)")
+                .attr("y", 0 - margin.left)
+                .attr("x", 0 - (innerHeight / 2))
+                .attr("dy", "1em")
+                .style("text-anchor", "middle")
+                .style("font-size", "11px")
+                .text("ลูกค้าสะสม (คน)");
+        }
+
+        // --------------------------------------------------------------------------------
+        // 3. แผนภูมิวงกลม (Pie Chart) - Proportion of Customers
+        // --------------------------------------------------------------------------------
+        function drawPieChart() {
+            const data = customerData;
+            
+            const radius = Math.min(innerWidth, innerHeight) / 2;
+            const center = { x: width / 2, y: height / 2 };
+
+            const svg = d3.select("#pie-chart")
+                .append("svg")
+                .attr("viewBox", `0 0 ${width} ${height}`)
+                .attr("preserveAspectRatio", "xMinYMin meet")
+                .append("g")
+                .attr("transform", `translate(${center.x},${center.y})`);
+
+            // กำหนด Color Scale (ใช้โทนสีที่แตกต่างกันสำหรับ Pie Chart)
+            const color = d3.scaleOrdinal()
+                .domain(data.map(d => d.tier))
+                .range(["#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#3b82f6"]); // ส้ม, เขียว, แดง, ม่วง, น้ำเงิน
+
+            // กำหนด Pie Generator
+            const pie = d3.pie()
+                .value(d => d.customers)
+                .sort(null);
+
+            // กำหนด Arc Generator
+            const arc = d3.arc()
+                .innerRadius(radius * 0.4) // Donut Chart
+                .outerRadius(radius);
+
+            // สร้างกลุ่มสำหรับแต่ละชิ้น
+            const arcs = svg.selectAll("arc")
+                .data(pie(data))
+                .enter()
+                .append("g")
+                .attr("class", "arc");
+
+            // วาดชิ้นส่วนวงกลม
+            arcs.append("path")
+                .attr("d", arc)
+                .attr("fill", d => color(d.data.tier))
+                .attr("stroke", "white")
+                .style("stroke-width", "2px")
+                .transition()
+                .duration(1000)
+                .attrTween("d", function(d) {
+                    const i = d3.interpolate(d.startAngle + 0.1, d.endAngle);
+                    return function(t) {
+                        d.endAngle = i(t);
+                        return arc(d);
+                    }
+                });
+
+            // เพิ่ม Label/ข้อความ
+            arcs.append("text")
+                .attr("transform", d => `translate(${arc.centroid(d)})`)
+                .attr("text-anchor", "middle")
+                .style("font-size", "11px")
+                .style("fill", "white")
+                .text(d => `${d3.format(".1f")((d.data.customers / totalCustomers) * 100)}%`)
+                .style("opacity", 0) 
+                .transition()
+                .delay(1000)
+                .duration(500)
+                .style("opacity", 1);
+            
+            // เพิ่ม Legend (คำอธิบายสี)
+            const legend = svg.selectAll(".legend")
+                .data(data)
+                .enter().append("g")
+                .attr("class", "legend")
+                .attr("transform", (d, i) => `translate(${-radius * 1.5}, ${-radius + i * 20})`); // จัดตำแหน่งด้านซ้ายบนของ Pie
+
+            legend.append("rect")
+                .attr("x", 0)
+                .attr("width", 10)
+                .attr("height", 10)
+                .style("fill", d => color(d.tier));
+
+            legend.append("text")
+                .attr("x", 15)
+                .attr("y", 5)
+                .attr("dy", ".35em")
+                .style("text-anchor", "start")
+                .style("font-size", "10px")
+                .text(d => d.tier);
+        }
+
+        // เรียกฟังก์ชันวาดกราฟทั้งหมดเมื่อโหลดหน้าเว็บเสร็จ
+        window.onload = function() {
+            drawBarChart();
+            drawLineChart();
+            drawPieChart();
+        };
+
+    </script>
+</body>
+</html>
